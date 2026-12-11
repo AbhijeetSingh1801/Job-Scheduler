@@ -1,13 +1,14 @@
+
 using JobScheduler.DTOs;
 using JobScheduler.Services;
 using System.ComponentModel.DataAnnotations;
 using JobScheduler.Enums;
+using JobScheduler.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-
 
 builder.Services.AddSingleton<JobStore>();
 
@@ -16,17 +17,7 @@ var app = builder.Build();
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.Use(async(context, next) =>
-{
-    Console.WriteLine($" HTTP Method: {context.Request.Method}");
-    Console.WriteLine($" Path: {context.Request.Path}");
-    await next();
-
-    Console.WriteLine("endpoint hitted successfully");
-
-});
-
-
+// Exception middleware
 app.Use(async (context, next) =>
 {
     try
@@ -37,23 +28,40 @@ app.Use(async (context, next) =>
     {
         Console.WriteLine($"Error: {ex.Message}");
 
-        context.Response.StatusCode = 500;
-
-        await context.Response.WriteAsJsonAsync(new
+        if (!context.Response.HasStarted)
         {
-            status = 500,
-            message = "Something went wrong"
-        });
+            context.Response.StatusCode = 500;
+
+            await context.Response.WriteAsJsonAsync(new
+            {
+                status = 500,
+                message = "Something went wrong"
+            });
+        }
     }
 });
 
-
-app.MapGet("/health", ()=>
+// Logging middleware
+app.Use(async (context, next) =>
 {
-    return "Health: OK";
+    Console.WriteLine($"HTTP Method: {context.Request.Method}");
+    Console.WriteLine($"Path: {context.Request.Path}");
+
+    await next();
+
+    Console.WriteLine("Endpoint processing completed");
 });
 
-app.MapPost("/jobs", (CreateJobRequest request, JobStore store) =>
+// Health
+app.MapGet("/health", IResult () =>
+{
+    return Results.Ok(
+        ApiResponse<string>.Ok("Healthy", "Running")
+    );
+});
+
+// Create job
+app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
 {
     var validationResults = new List<ValidationResult>();
 
@@ -71,33 +79,43 @@ app.MapPost("/jobs", (CreateJobRequest request, JobStore store) =>
                 .GroupBy(x => x.MemberNames.FirstOrDefault() ?? "")
                 .ToDictionary(
                     group => group.Key,
-                    group => group.Select(x => x.ErrorMessage ?? "Invalid value").ToArray()
+                    group => group.Select(
+                        x => x.ErrorMessage ?? "Invalid value"
+                    ).ToArray()
                 )
         );
     }
 
-    // Validate job type
     if (!Enum.TryParse<JobType>(
         request.Type,
         true,
         out var jobType
     ) || !Enum.IsDefined(typeof(JobType), jobType))
     {
-        return Results.BadRequest("Invalid job type.");
+        return Results.BadRequest(
+            ApiResponse<Job>.Fail("Invalid job type.")
+        );
     }
 
     var createdJob = store.Add(request);
 
-    return Results.Created($"/jobs/{createdJob.Id}", createdJob);
+    return Results.Created(
+        $"/jobs/{createdJob.Id}",
+        ApiResponse<Job>.Ok(createdJob, "Job created")
+    );
 });
 
-
+// Update priority
 app.MapPatch("/jobs/{id:int}/priority",
-    (int id, UpdatePriorityRequest request, JobStore store) =>
+    IResult (int id, UpdatePriorityRequest request, JobStore store) =>
 {
     if (request.Priority < 1 || request.Priority > 5)
     {
-        return Results.BadRequest("Priority must be between 1 and 5.");
+        return Results.BadRequest(
+            ApiResponse<string>.Fail(
+                "Priority must be between 1 and 5."
+            )
+        );
     }
 
     var updated = store.UpdatePriority(id, request.Priority);
@@ -105,16 +123,117 @@ app.MapPatch("/jobs/{id:int}/priority",
     if (!updated)
     {
         return Results.BadRequest(
-            "Job not found or job is already running."
+            ApiResponse<string>.Fail(
+                "Job not found or job is already running."
+            )
         );
     }
 
-    return Results.Ok("Priority updated successfully.");
+    return Results.Ok(
+        ApiResponse<string>.Ok(
+            "Priority updated successfully.",
+            "Updated"
+        )
+    );
 });
 
-app.MapGet("/jobs", (JobStore store) =>
+// Update status
+app.MapPatch("/jobs/{id:int}/status",
+    IResult (int id, UpdateStatusRequest request, JobStore store) =>
 {
-    return Results.Ok(store.GetAll());
+    if (!Enum.TryParse<JobStatus>(
+        request.Status,
+        true,
+        out var jobStatus
+    ) || !Enum.IsDefined(typeof(JobStatus), jobStatus))
+    {
+        return Results.BadRequest(
+            ApiResponse<string>.Fail("Invalid job status.")
+        );
+    }
+
+    var updated = store.UpdateStatus(id, jobStatus);
+
+    if (!updated)
+    {
+        return Results.BadRequest(
+            ApiResponse<string>.Fail(
+                "Job not found or invalid status transition."
+            )
+        );
+    }
+
+    return Results.Ok(
+        ApiResponse<string>.Ok(
+            "Status updated successfully.",
+            "Updated"
+        )
+    );
+});
+
+// Get filtered and paginated jobs
+app.MapGet("/jobs",
+    IResult (
+        string? status,
+        string? type,
+        int? page,
+        int? pageSize,
+        JobStore store
+    ) =>
+{
+    int currentPage = page ?? 1;
+    int currentPageSize = pageSize ?? 10;
+
+    currentPage = currentPage < 1 ? 1 : currentPage;
+    currentPageSize = currentPageSize < 1
+        ? 10
+        : Math.Min(currentPageSize, 100);
+
+    JobStatus? jobStatus = null;
+    JobType? jobType = null;
+
+    if (status != null)
+    {
+        if (!Enum.TryParse<JobStatus>(
+            status,
+            true,
+            out var parsedStatus
+        ) || !Enum.IsDefined(typeof(JobStatus), parsedStatus))
+        {
+            return Results.BadRequest(
+                ApiResponse<List<Job>>.Fail("Invalid job status.")
+            );
+        }
+
+        jobStatus = parsedStatus;
+    }
+
+    if (type != null)
+    {
+        if (!Enum.TryParse<JobType>(
+            type,
+            true,
+            out var parsedType
+        ) || !Enum.IsDefined(typeof(JobType), parsedType))
+        {
+            return Results.BadRequest(
+                ApiResponse<List<Job>>.Fail("Invalid job type.")
+            );
+        }
+
+        jobType = parsedType;
+    }
+
+    var jobs = store.GetFilteredJobs(
+        jobStatus,
+        jobType,
+        currentPage,
+        currentPageSize
+    );
+
+    return Results.Ok(
+        ApiResponse<List<Job>>.Ok(jobs, "Jobs found")
+    );
 });
 
 app.Run();

@@ -18,7 +18,7 @@ public class JobStore
             Type = Enum.Parse<JobType>(request.Type, true),
             Payload = request.Payload,
             Priority = request.Priority,
-            Status = "Pending",
+            Status = JobStatus.Pending,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -45,7 +45,7 @@ public class JobStore
         }
 
         // Don't change priority if job is running
-        if (job.Status == "Running")
+        if (job.Status == JobStatus.Running)
         {
             return false;
         }
@@ -54,5 +54,59 @@ public class JobStore
         job.Priority = priority;
 
         return true;
+    }
+
+
+    public bool UpdateStatus(int id, JobStatus newStatus)
+    {
+        var job = _jobs.FirstOrDefault(j => j.Id == id);
+
+        if (job == null)
+            return false;
+
+        bool isValidTransition = job.Status switch
+        {
+            JobStatus.Pending =>
+                newStatus == JobStatus.Running ||
+                newStatus == JobStatus.Cancelled,
+
+            JobStatus.Running =>
+                newStatus == JobStatus.Completed ||
+                newStatus == JobStatus.Failed,
+
+            JobStatus.Failed =>
+                newStatus == JobStatus.Pending,
+
+            _ => false
+        };
+
+        if (!isValidTransition)
+            return false;
+
+        job.Status = newStatus;
+
+        return true;
+   }
+
+    public List<Job> GetFilteredJobs(
+        JobStatus? status,
+        JobType? type,
+        int page,
+        int pageSize)
+    {
+        var query = _jobs.AsQueryable();
+
+        if (status.HasValue)
+            query = query.Where(j => j.Status == status.Value);
+
+        if (type.HasValue)
+            query = query.Where(j => j.Type == type.Value);
+
+        query = query.OrderBy(j => j.Priority);
+
+        return query
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
     }
 }

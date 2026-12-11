@@ -7,3 +7,12 @@ public enum JobType
     Webhook,
     Cleanup
 }
+
+public enum JobStatus
+{
+    Pending,
+    Running,
+    Completed,
+    Failed,
+    Cancelled
+}
