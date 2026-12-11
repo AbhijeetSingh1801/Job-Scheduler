@@ -9,7 +9,7 @@ public class Job
     public string Name{get; set;}
     public JobType Type {get; set;}
     public JsonElement Payload {get; set;} 
-    public string Status {get; set;} = "Pending";
+    public JobStatus Status {get; set;}
     public int Priority { get; set; } = 3;
     public int RetryCount { get; set; }
     public string? ErrorMessage { get; set; }
