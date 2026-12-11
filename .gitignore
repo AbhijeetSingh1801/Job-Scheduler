@@ -1,0 +1,39 @@
+
+# Build files
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+
+# JetBrains Rider
+.idea/
+
+# NuGet
+*.nupkg
+.nuget/
+
+# Logs
+*.log
+logs/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets.json
+
+# Test results
+TestResults/
+coverage/
+
+# Publish output
+publish/
+artifacts/
+
+# OS files
+.DS_Store
+Thumbs.db

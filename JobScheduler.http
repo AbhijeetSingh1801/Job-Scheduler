@@ -1,0 +1,11 @@
+@JobScheduler_HostAddress = http://localhost:5165
+
+GET {{JobScheduler_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{JobScheduler_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
