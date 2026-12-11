@@ -2,12 +2,16 @@ using JobScheduler.Models;
 using JobScheduler.DTOs;
 using JobScheduler.Enums;
 namespace JobScheduler.Services;
-
+using JobScheduler.Data;
 
 public class JobStore
 {
-    private readonly List<Job> _jobs = new();
-    private int _nextId = 1;
+    private readonly JobDbContext _db;
+
+    public JobStore(JobDbContext db)
+    {
+        _db = db;
+    }
 
     public Job Add(CreateJobRequest request)
     {

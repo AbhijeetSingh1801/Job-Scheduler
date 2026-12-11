@@ -5,12 +5,20 @@ using System.ComponentModel.DataAnnotations;
 using JobScheduler.Enums;
 using JobScheduler.Models;
 
+using JobScheduler.Data;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration
+    .GetConnectionString("DefaultConnection");
+
+builder.Services.AddDbContext<JobDbContext>(options =>
+    options.UseNpgsql(connectionString));
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddSingleton<JobStore>();
+builder.Services.AddScoped<JobStore>();
 
 var app = builder.Build();
 
