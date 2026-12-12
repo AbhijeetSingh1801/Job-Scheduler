@@ -1,8 +1,11 @@
+
 using JobScheduler.Models;
 using JobScheduler.DTOs;
 using JobScheduler.Enums;
-namespace JobScheduler.Services;
 using JobScheduler.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace JobScheduler.Services;
 
 public class JobStore
 {
@@ -13,11 +16,10 @@ public class JobStore
         _db = db;
     }
 
-    public Job Add(CreateJobRequest request)
+    public async Task<Job> AddAsync(CreateJobRequest request)
     {
         var newJob = new Job
         {
-            Id = _nextId++,
             Name = request.Name,
             Type = Enum.Parse<JobType>(request.Type, true),
             Payload = request.Payload,
@@ -26,44 +28,33 @@ public class JobStore
             CreatedAt = DateTime.UtcNow
         };
 
-        _jobs.Add(newJob);
+        _db.Jobs.Add(newJob);
+        await _db.SaveChangesAsync();
 
         return newJob;
     }
 
-     public List<Job> GetAll()
+    public async Task<List<Job>> GetAll()
     {
-        return _jobs;
+        return await _db.Jobs.ToListAsync();
     }
 
-
-    public bool UpdatePriority(int id, int priority)
+    public async Task<bool> UpdatePriorityAsync(int id, int priority)
     {
-        // Find the job
-        var job = _jobs.FirstOrDefault(j => j.Id == id);
+        var job = await _db.Jobs.FirstOrDefaultAsync(j => j.Id == id);
 
-        // Check whether job exists
-        if (job == null)
-        {
+        if (job == null || job.Status == JobStatus.Running)
             return false;
-        }
 
-        // Don't change priority if job is running
-        if (job.Status == JobStatus.Running)
-        {
-            return false;
-        }
-
-        // Update priority
         job.Priority = priority;
+        await _db.SaveChangesAsync();
 
         return true;
     }
 
-
-    public bool UpdateStatus(int id, JobStatus newStatus)
+    public async Task<bool> UpdateStatusAsync(int id, JobStatus newStatus)
     {
-        var job = _jobs.FirstOrDefault(j => j.Id == id);
+        var job = await _db.Jobs.FirstOrDefaultAsync(j => j.Id == id);
 
         if (job == null)
             return false;
@@ -88,17 +79,18 @@ public class JobStore
             return false;
 
         job.Status = newStatus;
+        await _db.SaveChangesAsync();
 
         return true;
-   }
+    }
 
-    public List<Job> GetFilteredJobs(
+    public async Task<List<Job>> GetFilteredJobsAsync(
         JobStatus? status,
         JobType? type,
         int page,
         int pageSize)
     {
-        var query = _jobs.AsQueryable();
+        IQueryable<Job> query = _db.Jobs;
 
         if (status.HasValue)
             query = query.Where(j => j.Status == status.Value);
@@ -106,11 +98,11 @@ public class JobStore
         if (type.HasValue)
             query = query.Where(j => j.Type == type.Value);
 
-        query = query.OrderBy(j => j.Priority);
-
-        return query
+        return await query
+            .OrderBy(j => j.Priority)
+            .ThenBy(j => j.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .ToList();
+            .ToListAsync();
     }
 }

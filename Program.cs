@@ -68,8 +68,8 @@ app.MapGet("/health", IResult () =>
     );
 });
 
-// Create job
-app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
+
+app.MapPost("/jobs", async (CreateJobRequest request, JobStore store) =>
 {
     var validationResults = new List<ValidationResult>();
 
@@ -105,7 +105,7 @@ app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
         );
     }
 
-    var createdJob = store.Add(request);
+    var createdJob = await store.AddAsync(request);
 
     return Results.Created(
         $"/jobs/{createdJob.Id}",
@@ -113,9 +113,9 @@ app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
     );
 });
 
-// Update priority
+
 app.MapPatch("/jobs/{id:int}/priority",
-    IResult (int id, UpdatePriorityRequest request, JobStore store) =>
+    async (int id, UpdatePriorityRequest request, JobStore store) =>
 {
     if (request.Priority < 1 || request.Priority > 5)
     {
@@ -126,7 +126,10 @@ app.MapPatch("/jobs/{id:int}/priority",
         );
     }
 
-    var updated = store.UpdatePriority(id, request.Priority);
+    var updated = await store.UpdatePriorityAsync(
+        id,
+        request.Priority
+    );
 
     if (!updated)
     {
@@ -145,9 +148,10 @@ app.MapPatch("/jobs/{id:int}/priority",
     );
 });
 
-// Update status
+
+
 app.MapPatch("/jobs/{id:int}/status",
-    IResult (int id, UpdateStatusRequest request, JobStore store) =>
+    async (int id, UpdateStatusRequest request, JobStore store) =>
 {
     if (!Enum.TryParse<JobStatus>(
         request.Status,
@@ -160,7 +164,7 @@ app.MapPatch("/jobs/{id:int}/status",
         );
     }
 
-    var updated = store.UpdateStatus(id, jobStatus);
+    var updated = await store.UpdateStatusAsync(id, jobStatus);
 
     if (!updated)
     {
@@ -179,9 +183,11 @@ app.MapPatch("/jobs/{id:int}/status",
     );
 });
 
-// Get filtered and paginated jobs
+
+
+
 app.MapGet("/jobs",
-    IResult (
+    async (
         string? status,
         string? type,
         int? page,
@@ -232,7 +238,7 @@ app.MapGet("/jobs",
         jobType = parsedType;
     }
 
-    var jobs = store.GetFilteredJobs(
+    var jobs = await store.GetFilteredJobsAsync(
         jobStatus,
         jobType,
         currentPage,
