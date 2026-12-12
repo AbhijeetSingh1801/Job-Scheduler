@@ -18,7 +18,10 @@ builder.Services.AddDbContext<JobDbContext>(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+
+builder.Services.AddSingleton<CronService>();
 builder.Services.AddScoped<JobStore>();
+builder.Services.AddScoped<ScheduleStore>();
 
 var app = builder.Build();
 
@@ -68,8 +71,8 @@ app.MapGet("/health", IResult () =>
     );
 });
 
-// Create job
-app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
+
+app.MapPost("/jobs", async (CreateJobRequest request, JobStore store) =>
 {
     var validationResults = new List<ValidationResult>();
 
@@ -105,7 +108,7 @@ app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
         );
     }
 
-    var createdJob = store.Add(request);
+    var createdJob = await store.AddAsync(request);
 
     return Results.Created(
         $"/jobs/{createdJob.Id}",
@@ -113,9 +116,9 @@ app.MapPost("/jobs", IResult (CreateJobRequest request, JobStore store) =>
     );
 });
 
-// Update priority
+
 app.MapPatch("/jobs/{id:int}/priority",
-    IResult (int id, UpdatePriorityRequest request, JobStore store) =>
+    async (int id, UpdatePriorityRequest request, JobStore store) =>
 {
     if (request.Priority < 1 || request.Priority > 5)
     {
@@ -126,7 +129,10 @@ app.MapPatch("/jobs/{id:int}/priority",
         );
     }
 
-    var updated = store.UpdatePriority(id, request.Priority);
+    var updated = await store.UpdatePriorityAsync(
+        id,
+        request.Priority
+    );
 
     if (!updated)
     {
@@ -145,9 +151,10 @@ app.MapPatch("/jobs/{id:int}/priority",
     );
 });
 
-// Update status
+
+
 app.MapPatch("/jobs/{id:int}/status",
-    IResult (int id, UpdateStatusRequest request, JobStore store) =>
+    async (int id, UpdateStatusRequest request, JobStore store) =>
 {
     if (!Enum.TryParse<JobStatus>(
         request.Status,
@@ -160,7 +167,7 @@ app.MapPatch("/jobs/{id:int}/status",
         );
     }
 
-    var updated = store.UpdateStatus(id, jobStatus);
+    var updated = await store.UpdateStatusAsync(id, jobStatus);
 
     if (!updated)
     {
@@ -179,9 +186,11 @@ app.MapPatch("/jobs/{id:int}/status",
     );
 });
 
-// Get filtered and paginated jobs
+
+
+
 app.MapGet("/jobs",
-    IResult (
+    async (
         string? status,
         string? type,
         int? page,
@@ -232,7 +241,7 @@ app.MapGet("/jobs",
         jobType = parsedType;
     }
 
-    var jobs = store.GetFilteredJobs(
+    var jobs = await store.GetFilteredJobsAsync(
         jobStatus,
         jobType,
         currentPage,
@@ -243,5 +252,85 @@ app.MapGet("/jobs",
         ApiResponse<List<Job>>.Ok(jobs, "Jobs found")
     );
 });
+
+
+
+
+app.MapPost("/schedules", async(
+    CreateScheduleRequest request,
+    ScheduleStore store,
+    CronService cronService) => 
+{
+    var validationResults = new List<ValidationResult>();
+    var validationContext = new ValidationContext(request);
+
+    if (!Validator.TryValidateObject(
+        request,
+        validationContext,
+        validationResults,
+        true
+    )){
+        return Results.BadRequest(validationResults);
+    }
+
+    if(!Enum.TryParse<JobType>(
+        request.Type,
+        true,
+        out var jobType
+    ) || !Enum.IsDefined(typeof(JobType), jobType))
+    {
+        return Results.BadRequest("Invalid job type");
+    }
+
+    DateTime? nextRunAt;
+    try
+    {
+        nextRunAt = cronService.GetNextOccurrence(
+            request.CronExpression,
+            request.TimeZone
+        );
+    }
+    catch (Cronos.CronFormatException){
+        return Results.BadRequest("Invalid cron expressions.");
+    }
+    catch (TimeZoneNotFoundException){
+        return Results.BadRequest("Invalid Timezone");
+    }
+    catch (InvalidTimeZoneException){
+        return Results.BadRequest("Invalid timezone");
+    }
+
+    if (nextRunAt == null)
+        return Results.BadRequest("No future execution found.");
+    
+    var schedule = new JobSchedule
+    {
+        Name = request.Name,
+        Type = jobType,
+        Payload = request.Payload,
+        Priority = request.Priority,
+        CronExpression = request.CronExpression,
+        TimeZone = request.TimeZone,
+        IsActive = true,
+        NextRunAt = nextRunAt.Value,
+        CreatedAt = DateTime.UtcNow
+    };
+    var createdSchedule = await store.AddAsync(schedule);
+    return Results.Created(
+        $"/schedules/{createdSchedule.Id}",
+        createdSchedule
+    );
+
+});
+
+
+
+app.MapGet("/schedules", async (ScheduleStore store) =>
+{
+    var schedules = await store.GetAllAsync();
+
+    return Results.Ok(schedules);
+});
+
 
 app.Run();
