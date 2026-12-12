@@ -18,7 +18,10 @@ builder.Services.AddDbContext<JobDbContext>(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+
+builder.Services.AddSingleton<CronService>();
 builder.Services.AddScoped<JobStore>();
+builder.Services.AddScoped<ScheduleStore>();
 
 var app = builder.Build();
 
@@ -249,5 +252,85 @@ app.MapGet("/jobs",
         ApiResponse<List<Job>>.Ok(jobs, "Jobs found")
     );
 });
+
+
+
+
+app.MapPost("/schedules", async(
+    CreateScheduleRequest request,
+    ScheduleStore store,
+    CronService cronService) => 
+{
+    var validationResults = new List<ValidationResult>();
+    var validationContext = new ValidationContext(request);
+
+    if (!Validator.TryValidateObject(
+        request,
+        validationContext,
+        validationResults,
+        true
+    )){
+        return Results.BadRequest(validationResults);
+    }
+
+    if(!Enum.TryParse<JobType>(
+        request.Type,
+        true,
+        out var jobType
+    ) || !Enum.IsDefined(typeof(JobType), jobType))
+    {
+        return Results.BadRequest("Invalid job type");
+    }
+
+    DateTime? nextRunAt;
+    try
+    {
+        nextRunAt = cronService.GetNextOccurrence(
+            request.CronExpression,
+            request.TimeZone
+        );
+    }
+    catch (Cronos.CronFormatException){
+        return Results.BadRequest("Invalid cron expressions.");
+    }
+    catch (TimeZoneNotFoundException){
+        return Results.BadRequest("Invalid Timezone");
+    }
+    catch (InvalidTimeZoneException){
+        return Results.BadRequest("Invalid timezone");
+    }
+
+    if (nextRunAt == null)
+        return Results.BadRequest("No future execution found.");
+    
+    var schedule = new JobSchedule
+    {
+        Name = request.Name,
+        Type = jobType,
+        Payload = request.Payload,
+        Priority = request.Priority,
+        CronExpression = request.CronExpression,
+        TimeZone = request.TimeZone,
+        IsActive = true,
+        NextRunAt = nextRunAt.Value,
+        CreatedAt = DateTime.UtcNow
+    };
+    var createdSchedule = await store.AddAsync(schedule);
+    return Results.Created(
+        $"/schedules/{createdSchedule.Id}",
+        createdSchedule
+    );
+
+});
+
+
+
+app.MapGet("/schedules", async (ScheduleStore store) =>
+{
+    var schedules = await store.GetAllAsync();
+
+    return Results.Ok(schedules);
+});
+
 
 app.Run();

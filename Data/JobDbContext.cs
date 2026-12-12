@@ -20,5 +20,11 @@ public class JobDbContext : DbContext
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<Job>().ToTable("jobs");
+        modelBuilder.Entity<JobSchedule>().ToTable("job_schedules");
+    }
+
+    public DbSet<JobSchedule> JobSchedules
+    {
+        get { return base.Set<JobSchedule>(); }
     }
 }
