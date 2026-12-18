@@ -4,7 +4,7 @@ using JobScheduler.Services;
 using System.ComponentModel.DataAnnotations;
 using JobScheduler.Enums;
 using JobScheduler.Models;
-
+using JobScheduler.Workers;
 using JobScheduler.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +15,7 @@ var connectionString = builder.Configuration
 builder.Services.AddDbContext<JobDbContext>(options =>
     options.UseNpgsql(connectionString));
 
+builder.Services.AddHostedService<JobWorker>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -323,7 +324,22 @@ app.MapPost("/schedules", async(
 
 });
 
-
+app.MapPatch("/schedules{id:int}/active", async(
+    int id,
+    UpdateScheduleStatusRequest request,
+    ScheduleStore store) => 
+{
+    var updated = await store.UpdateActiveStatusAsync(
+        id,
+        request.IsActive
+    );
+    if(!updated)
+        return Results.NotFound("Schedule not found.");
+    var message = request.IsActive 
+        ? "Schedule resume successfully."
+        : "Schedule paused successfully.";
+    return Results.Ok(message);
+});
 
 app.MapGet("/schedules", async (ScheduleStore store) =>
 {
