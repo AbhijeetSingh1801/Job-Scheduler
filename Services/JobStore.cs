@@ -105,4 +105,21 @@ public class JobStore
             .Take(pageSize)
             .ToListAsync();
     }
+
+
+    public async Task<Job?> GetNextPendingJobAsync()
+    {
+        var job =  await _db.Jobs
+            .Where( j=> j.Status == JobStatus.Pending)
+            .OrderByDescending( j => j.Priority)
+            .ThenBy(j => j.Id)
+            .FirstOrDefaultAsync();
+        
+        if (job == null)
+            return null;
+        
+        job.Status = JobStatus.Running;
+        await _db.SaveChangesAsync();
+        return job;
+    }
 }
