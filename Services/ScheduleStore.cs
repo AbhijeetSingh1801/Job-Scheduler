@@ -19,7 +19,7 @@ public class ScheduleStore
         return schedule;
     }
 
-    public async Task<List<JobSchedule>> GetAllSync()
+    public async Task<List<JobSchedule>> GetAllAsync()
     {
         return await _db.JobSchedules
             .OrderBy(s => s.Id)
@@ -39,5 +39,19 @@ public class ScheduleStore
         await _db.SaveChangesAsync();
 
         return true;
+    }
+
+
+    public async Task<List<JobSchedule>> GetDueSchedulesAsync()
+    {
+        var now = DateTime.UtcNow;
+
+        return await _db.JobSchedules
+        .Where(s=> s.IsActive 
+            && s.NextRunAt != null 
+            && s.NextRunAt <= now
+        )
+        .OrderBy(s => s.NextRunAt)
+        .ToListAsync();
     }
 }
