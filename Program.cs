@@ -6,6 +6,7 @@ using JobScheduler.Enums;
 using JobScheduler.Models;
 using JobScheduler.Workers;
 using JobScheduler.Data;
+using JobScheduler.Services.Handlers;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -23,7 +24,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddSingleton<CronService>();
 builder.Services.AddScoped<JobStore>();
 builder.Services.AddScoped<ScheduleStore>();
-
+builder.Services.AddScoped<IJobHandler, ReportJobHandler>();
 var app = builder.Build();
 
 app.UseSwagger();
